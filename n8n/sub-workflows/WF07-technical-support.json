@@ -1,0 +1,195 @@
+{
+  "name": "Technical Support",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "254b142b-13cf-4f96-9a4e-ae6c55703295",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "AI_Customer_Support_Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2023462431,
+          "mode": "list",
+          "cachedResultName": "Knowledge Base",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=2023462431"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "e411c27c-654c-46fa-be7c-ddf1eaf401d4",
+      "name": "Get Knowledge Base",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ticket = $('When Executed by Another Workflow').first().json;\nconst entities = ticket.entities || {};\nconst text = [ticket.Message, entities.technical_problem, entities.problem].filter(Boolean).join(' ').toLowerCase();\n\nconst articles = $input.all()\n  .map(i => i.json)\n  .filter(a => String(a.Answer_or_Steps ?? '').trim() !== '' && String(a.Active ?? 'Yes').trim().toLowerCase() !== 'no');\n\nconst esc = s => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst hasWord = k => new RegExp('(^|[^a-z0-9])' + esc(k) + '([^a-z0-9]|$)').test(text);\n\nlet best = null;\nlet bestScore = 0;\nfor (const a of articles) {\n  const keywords = String(a.Keywords ?? '').split(/[;,]/).map(k => k.trim().toLowerCase()).filter(Boolean);\n  let score = keywords.filter(hasWord).length;\n  if (score > 0 && \"Technical Support\" && a.Category === \"Technical Support\") score += 0.5;\n  if (score > bestScore) { best = a; bestScore = score; }\n}\n\nreturn [{ json: { ...ticket, article_found: best !== null, article: best, match_score: bestScore } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "a2ec3f8f-ba80-471b-b534-541830f4553f",
+      "name": "Find Article"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7f2f1abb-1c60-4616-8a45-d970848d710d",
+              "leftValue": "={{ $json.article_found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "222af602-753f-49f3-8365-c4a8bf62e6b8",
+      "name": "If Article Found"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nconst a = t.article;\nconst name = t.Customer_Name || 'there';\nconst problem = (t.entities && (t.entities.technical_problem || t.entities.problem)) || t.Message;\nconst escalation = a.Escalation_Condition ? ` Escalation condition: ${a.Escalation_Condition}` : '';\n// If the customer says the basic steps already failed, do not repeat them\nconst alreadyTried = /even after|already (tried|did)|still (can'?t|cannot|not|doesn'?t|isn'?t)|did(n'?t| not) (work|help)/i.test(t.Message || '');\n\nif (alreadyTried) {\n  return { json: {\n    Ticket_ID: t.Ticket_ID,\n    category: 'Technical Support',\n    processing_status: 'Pending Human Review',\n    technical_problem: problem,\n    suggested_reply: `Hello ${name},\\n\\nWe're sorry you're still experiencing this issue. Our support team will review your case and assist you.\\n\\nThank you for your patience.`,\n    recommended_action: `The customer says the basic steps did not solve the problem. Escalate to technical support.${escalation}`,\n    human_review_required: true\n  } };\n}\n\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: 'Technical Support',\n  processing_status: 'Completed',\n  technical_problem: problem,\n  suggested_reply: `Hello ${name},\\n\\nWe found a possible solution related to your technical issue:\\n\\n${a.Answer_or_Steps}\\n\\nPlease let us know whether this resolves your problem.\\n\\nThank you for contacting support!`,\n  recommended_action: 'Review the suggested troubleshooting solution before sending it.' + escalation,\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "0d44b704-83a6-4443-8db3-0dd209cff809",
+      "name": "Prepare Solution"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: 'Technical Support',\n  processing_status: 'Pending Human Review',\n  technical_problem: (t.entities && (t.entities.technical_problem || t.entities.problem)) || t.Message,\n  suggested_reply: `Hello ${t.Customer_Name || 'there'},\\n\\nWe're sorry you're experiencing this technical issue. We couldn't find a suitable solution in our knowledge base. Our support team will review your case and assist you.`,\n  recommended_action: 'Escalate the technical issue to a support agent.',\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        96
+      ],
+      "id": "030082aa-a0c5-46a8-866b-ed3aa2683da5",
+      "name": "Escalate Problem"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Find Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Article": {
+      "main": [
+        [
+          {
+            "node": "If Article Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Article Found": {
+      "main": [
+        [
+          {
+            "node": "Prepare Solution",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate Problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "f903ed62-a987-4586-b664-6338bf1b70c8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "pKwO0M8e9VZtN0iN",
+  "tags": []
+}

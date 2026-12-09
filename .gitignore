@@ -1,0 +1,33 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+token.json
+service-account*.json
+
+# Local n8n runtime data
+n8n_data/
+.n8n/
+*.sqlite
+*.db
+
+# Office / Excel temporary lock files
+~$*.xlsx
+~$*.xls
+*.tmp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Logs & local environments
+*.log
+__pycache__/
+.venv/
+node_modules/

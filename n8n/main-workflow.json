@@ -1,0 +1,1179 @@
+{
+  "name": "AI Customer Support Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "AI_Customer_Support_Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 914229628,
+          "mode": "list",
+          "cachedResultName": "Customer Messages",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=914229628"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -576,
+        976
+      ],
+      "id": "8786ceeb-529b-454c-97cc-8bcfdd830609",
+      "name": "Google Sheets Trigger",
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_TRIGGER_CREDENTIAL_ID",
+          "name": "Google Sheets Trigger account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "2731bdd2-c7bf-4b01-a0ce-f3c5786132c3",
+              "leftValue": "={{ $json.Message}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -352,
+        976
+      ],
+      "id": "654799f6-3d74-4a95-9100-5b459cc5258f",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.5-flash-lite",
+          "mode": "id"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an AI customer support message analyzer.\n\nAnalyze the following customer message.\n\nCustomer message:\n{{ $json.Message }}\n\nIdentify:\n1. The category or categories.\n2. The customer's intent.\n3. The urgency: Low, Medium, or High.\n4. A short summary.\n5. Important extracted information, such as order numbers or product names.\n6. The recommended next action.\n\nAvailable categories:\n- Order Inquiry\n- Product Inquiry\n- Pricing Inquiry\n- Complaint\n- Return/Refund\n- Technical Support\n- Feedback\n- General Inquiry\n- Other\n\nA message can contain multiple categories.\n\nReturn only valid JSON in this format:\n\n{\n  \"categories\": [],\n  \"intent\": \"\",\n  \"urgency\": \"\",\n  \"summary\": \"\",\n  \"entities\": {},\n  \"recommended_action\": \"\"\n}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -128,
+        880
+      ],
+      "id": "764b2519-d885-4f07-8bf3-203c553771db",
+      "name": "Message a model",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 1000,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_API_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const raw = $json.content?.parts?.[0]?.text ?? '';\nlet analysis;\ntry {\n  // Gemini sometimes wraps the JSON in ```json fences\n  analysis = JSON.parse(raw.replace(/```json|```/gi, '').trim());\n} catch (e) {\n  throw new Error('Gemini did not return valid JSON: ' + raw.slice(0, 200));\n}\n\nconst VALID = ['Order Inquiry', 'Product Inquiry', 'Pricing Inquiry', 'Complaint', 'Return/Refund',\n               'Technical Support', 'Feedback', 'General Inquiry', 'Other'];\nconst canon = c => VALID.find(v => v.toLowerCase() === String(c).toLowerCase().replace(/\\s*\\/\\s*/g, '/').trim()) || 'Other';\n\nlet categories = Array.isArray(analysis.categories) ? analysis.categories : (analysis.categories ? [analysis.categories] : []);\ncategories = [...new Set(categories.map(canon))];\nif (categories.length === 0) categories = ['Other'];\n\n// Keep the original ticket data (Ticket_ID, Customer_ID, Message...) - Gemini's response doesn't contain it\nconst ticket = $('Google Sheets Trigger').item.json;\n\nreturn { json: { ...ticket, ...analysis, categories, entities: analysis.entities || {} } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        880
+      ],
+      "id": "d5759979-4b3b-4d1e-a8a9-6383056ec23c",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "categories",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        880
+      ],
+      "id": "635b73cf-2fe0-4d26-8601-2c88df378b99",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.categories}}",
+                    "rightValue": "Order Inquiry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "cd6c48f2-d74a-4d35-b226-a8d7a8573556"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "d80fb596-dd8d-46ac-843d-2751263fef1e",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Product Inquiry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "156f1e22-38ac-44c3-9d1e-b433da5f3684",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Complaint",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "ab26ef27-f1ab-47b4-bc33-bfb888bd0e01",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Return/Refund",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "fe8efec4-73b4-48c0-aa48-2bc82ceeabff",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Technical Support",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "392f144b-2add-487d-aba6-aa7f2f673a8d",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Feedback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "7ed17940-f448-4f74-bdef-3bb1792f96a0",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "General Inquiry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "3bb34cfa-529a-4a0d-85fe-0ee2d95ccf09",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Pricing Inquiry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "ed412b4d-9ad5-42a2-bfae-015079bcd2b5",
+                    "leftValue": "={{ $json.categories }}",
+                    "rightValue": "Other",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        656,
+        768
+      ],
+      "id": "937cf737-a691-4d41-a33c-72248940b99d",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3493RoZMSeBdiaNf",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3493RoZMSeBdiaNf",
+          "cachedResultName": "WF02 - Order Inquiry"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        944,
+        304
+      ],
+      "id": "a70dd29c-ffed-4524-ac5c-1f8d4a82bf0d",
+      "name": "Call 'WF02 - Order Inquiry'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "JfrP697SDVF9RJ2X",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/JfrP697SDVF9RJ2X",
+          "cachedResultName": "Product Inquiry"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1008,
+        512
+      ],
+      "id": "1d4fe99e-7fdc-4a07-ad1b-96b3f22a0927",
+      "name": "Call 'Product Inquiry'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "CM0cpomLqH1CR8VT",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/CM0cpomLqH1CR8VT",
+          "cachedResultName": "Pricing Inquiry"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        976,
+        1536
+      ],
+      "id": "e1ce80f9-b1d9-463f-b2ff-67e1721df0db",
+      "name": "Call 'Pricing Inquiry'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "7p3hhzJCqs2t6uZh",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/7p3hhzJCqs2t6uZh",
+          "cachedResultName": "Complaint Handling"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1008,
+        672
+      ],
+      "id": "9168c5cc-5a82-4176-b1f6-cbc996abf0a7",
+      "name": "Call 'Complaint Handling'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ty7kFSCaMZIhMMYp",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/ty7kFSCaMZIhMMYp",
+          "cachedResultName": "Return & Refund"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1008,
+        848
+      ],
+      "id": "281beece-ee20-4f86-8ee3-4f30b02e5730",
+      "name": "Call 'Return & Refund'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "pKwO0M8e9VZtN0iN",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/pKwO0M8e9VZtN0iN",
+          "cachedResultName": "Technical Support"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1008,
+        1024
+      ],
+      "id": "d8a7d9c6-2f4c-437e-be9c-97222dd6f84d",
+      "name": "Call 'Technical Support'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "JRYTGRxEsikfsdf7",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/JRYTGRxEsikfsdf7",
+          "cachedResultName": "Feedback"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1008,
+        1216
+      ],
+      "id": "8b3a931a-e01f-41ec-b8fc-3bee9321a9b2",
+      "name": "Call 'Feedback'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "vQ7ejrVbWN3lGYti",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/vQ7ejrVbWN3lGYti",
+          "cachedResultName": "Other"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        976,
+        1680
+      ],
+      "id": "2a293695-c976-4415-af88-e5854ca0652a",
+      "name": "Call 'Other'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "bQ1qcf96CRMqi5Jn",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/bQ1qcf96CRMqi5Jn",
+          "cachedResultName": "General Inquiry"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        976,
+        1376
+      ],
+      "id": "d355ef0d-bcd5-4db1-b65d-d80967959247",
+      "name": "Call 'General Inquiry'"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "AI_Customer_Support_Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 914229628,
+          "mode": "list",
+          "cachedResultName": "Customer Messages",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=914229628"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Ticket_ID": "={{ $json.Ticket_ID }}",
+            "Category": "={{ $json.Category }}",
+            "Intent": "={{ $json.Intent }}",
+            "Urgency": "={{ $json.Urgency }}",
+            "Summary": "={{ $json.Summary }}",
+            "Extracted_Entities": "={{ $json.Extracted_Entities }}",
+            "Recommended_Action": "={{ $json.Recommended_Action }}",
+            "Suggested_Reply": "={{ $json.Suggested_Reply }}",
+            "Processing_Status": "={{ $json.Processing_Status }}",
+            "Human_Review": "={{ $json.Human_Review }}",
+            "Final_Reply": "={{ $json.Suggested_Reply }}",
+            "Review_Status": "Pending Review"
+          },
+          "matchingColumns": [
+            "Ticket_ID"
+          ],
+          "schema": [
+            {
+              "id": "Ticket_ID",
+              "displayName": "Ticket_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer_ID",
+              "displayName": "Customer_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Customer_Name",
+              "displayName": "Customer_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Customer_Email",
+              "displayName": "Customer_Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Intent",
+              "displayName": "Intent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Extracted_Entities",
+              "displayName": "Extracted_Entities",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommended_Action",
+              "displayName": "Recommended_Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Suggested_Reply",
+              "displayName": "Suggested_Reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processing_Status",
+              "displayName": "Processing_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Human_Review",
+              "displayName": "Human_Review",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created_At",
+              "displayName": "Created_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Resolved_At",
+              "displayName": "Resolved_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Review_Status",
+              "displayName": "Review_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Final_Reply",
+              "displayName": "Final_Reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reviewed_By",
+              "displayName": "Reviewed_By",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reviewed_At",
+              "displayName": "Reviewed_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent_By",
+              "displayName": "Sent_By",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent_At",
+              "displayName": "Sent_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1776,
+        1008
+      ],
+      "id": "0e36fbf1-7b19-43fe-b298-ab40d05cec7d",
+      "name": "Update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 9
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1312,
+        1008
+      ],
+      "id": "6e9c5380-be24-4246-9fd5-4ff1512e695b",
+      "name": "Merge Results"
+    },
+    {
+      "parameters": {
+        "jsCode": "const analyses = $('Code in JavaScript').all().map(i => i.json);\n\n// Group every sub-workflow result by ticket\nconst groups = {};\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (r.Ticket_ID === undefined || r.Ticket_ID === null || r.Ticket_ID === '') continue;\n  (groups[r.Ticket_ID] = groups[r.Ticket_ID] || []).push(r);\n}\n\nconst out = [];\nfor (const [id, results] of Object.entries(groups)) {\n  const a = analyses.find(x => String(x.Ticket_ID) === String(id)) || {};\n  const several = results.length > 1;\n  const replies = results.map(r => (several ? `[${r.category}]\\n` : '') + (r.suggested_reply || ''));\n  const actions = results.map(r => (several ? `${r.category}: ` : '') + (r.recommended_action || '')).filter(x => x.trim() !== '');\n  const needsReview = results.some(r => r.human_review_required !== false);\n  const allDone = results.every(r => r.processing_status === 'Completed');\n\n  out.push({ json: {\n    Ticket_ID: results[0].Ticket_ID,\n    Category: Array.isArray(a.categories) ? a.categories.join(', ') : String(a.categories ?? ''),\n    Intent: a.intent ?? '',\n    Urgency: a.urgency ?? '',\n    Summary: a.summary ?? '',\n    Extracted_Entities: JSON.stringify(a.entities ?? {}),\n    Recommended_Action: actions.join('\\n') || (a.recommended_action ?? ''),\n    Suggested_Reply: replies.join('\\n\\n----------\\n\\n'),\n    Processing_Status: (needsReview || !allDone) ? 'Pending Human Review' : 'Completed',\n    Human_Review: needsReview ? 'Yes' : 'No'\n  } });\n}\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        1008
+      ],
+      "id": "84a85844-e10f-4db2-9ad9-1952da758216",
+      "name": "Combine Replies"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Call 'WF02 - Order Inquiry'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Product Inquiry'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Complaint Handling'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Return & Refund'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Technical Support'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Feedback'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'General Inquiry'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Pricing Inquiry'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Other'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'WF02 - Order Inquiry'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Product Inquiry'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Call 'Pricing Inquiry'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Call 'Complaint Handling'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Call 'Return & Refund'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Call 'Technical Support'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "Call 'Feedback'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 6
+          }
+        ]
+      ]
+    },
+    "Call 'Other'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 7
+          }
+        ]
+      ]
+    },
+    "Call 'General Inquiry'": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 8
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Combine Replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Replies": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "e90eca3d-4784-4ac0-9e22-d071f0bced2c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "5oJa2WVHM7YlL6Cm",
+  "tags": []
+}

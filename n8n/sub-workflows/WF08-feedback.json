@@ -1,0 +1,84 @@
+{
+  "name": "Feedback",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c356b7f0-3b94-449f-ad57-af3165f91a4c",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst message = $json.Message || \"\";\nconst entities = $json.entities || {};\n\nreturn {\n  json: {\n    ...$json,\n    feedback_message: message,\n    feedback_type:\n      entities.feedback_type || \"General Feedback\",\n    feedback_summary:\n      entities.feedback_summary || message\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "2855b339-cbdf-495d-ae09-c35ca689c520",
+      "name": "Analyze Feedback"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst input = $json;\n\nreturn {\n  json: {\n    Ticket_ID: input.Ticket_ID,\n    category: \"Feedback\",\n    processing_status: \"Completed\",\n    feedback_type: input.feedback_type,\n    feedback_summary: input.feedback_summary,\n    suggested_reply:\n      \"Thank you for sharing your feedback with us! We appreciate your opinion and will share your comments with our team.\",\n    recommended_action:\n      \"Record the feedback and share it with the relevant team.\",\n    human_review_required: true\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "cc95c0f2-7082-4065-a167-58226fbf3a21",
+      "name": "Prepare Feedback Result"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Analyze Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Feedback": {
+      "main": [
+        [
+          {
+            "node": "Prepare Feedback Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "4b7362d5-4bb0-4eb5-af0e-31ac0d60a1dd",
+  "meta": {
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "JRYTGRxEsikfsdf7",
+  "tags": []
+}

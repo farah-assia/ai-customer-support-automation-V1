@@ -1,0 +1,195 @@
+{
+  "name": "Complaint Handling",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -336,
+        0
+      ],
+      "id": "00346f88-d64e-4165-b0e1-425b2d8fc8c7",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "AI_Customer_Support_Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 901796434,
+          "mode": "list",
+          "cachedResultName": "Orders",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=901796434"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -112,
+        0
+      ],
+      "id": "8419eebc-39e8-4f7c-9d3e-d49acaf27bc8",
+      "name": "Get Orders",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ticket = $('When Executed by Another Workflow').first().json;\nconst message = ticket.Message || '';\nconst entities = ticket.entities || {};\nconst orders = $input.all()\n  .map(i => i.json)\n  .filter(o => o.Order_ID !== undefined && String(o.Order_ID).trim() !== '');\n\n// 1) Order number: from Gemini, otherwise from the message text\nlet orderNumber = entities.order_number || entities.order_id || null;\nif (orderNumber && !/\\d/.test(String(orderNumber))) orderNumber = null;\nif (!orderNumber) {\n  const m = message.match(/(?:order|#)\\s*(?:number|no\\.?|id)?\\s*#?\\s*([0-9][A-Za-z0-9-]*)/i);\n  orderNumber = m ? m[1] : null;\n}\norderNumber = orderNumber ? String(orderNumber).trim().replace(/^#/, '') : null;\n\nlet order = null;\nlet matchedBy = null;\n\nif (orderNumber) {\n  order = orders.find(o => String(o.Order_ID).trim() === orderNumber) || null;\n  if (order) matchedBy = 'order_number';\n} else if (ticket.Customer_ID) {\n  // 2) No order number: look at this customer's own orders\n  const mine = orders.filter(o => String(o.Customer_ID).trim() === String(ticket.Customer_ID).trim());\n  if (mine.length === 1) {\n    order = mine[0];\n    matchedBy = 'customer';\n  } else if (mine.length > 1) {\n    const text = (message + ' ' + (entities.product_name || '')).toLowerCase();\n    const hits = mine.filter(o => String(o.Product_Name || '').toLowerCase().split(/\\s+/)\n      .some(w => w.length >= 4 && text.includes(w)));\n    if (hits.length === 1) { order = hits[0]; matchedBy = 'customer+product'; }\n  }\n}\n\n// 3) Safety: never use an order that belongs to another customer\nif (order && ticket.Customer_ID && order.Customer_ID &&\n    String(order.Customer_ID).trim() !== String(ticket.Customer_ID).trim()) {\n  order = null;\n  matchedBy = 'customer_mismatch';\n}\n\nreturn [{ json: {\n  ...ticket,\n  order_number: order ? String(order.Order_ID) : orderNumber,\n  order_found: order !== null,\n  order_match: matchedBy,\n  order\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        0
+      ],
+      "id": "9d09740c-42e8-4df2-ab66-93a19c592b9b",
+      "name": "Find Order"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "f0fa4677-ecc2-4a58-92d1-997be668d29c",
+              "leftValue": "={{ $json.order_found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        336,
+        0
+      ],
+      "id": "37b75be7-4858-473e-81bf-2413b64a91a3",
+      "name": "If Order Found"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nconst o = t.order;\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: 'Complaint',\n  processing_status: 'Completed',\n  order_number: String(o.Order_ID),\n  order_status: o.Order_Status || null,\n  delivery_status: o.Delivery_Status || null,\n  complaint_message: t.Message,\n  suggested_reply: `Hello ${t.Customer_Name || 'there'},\\n\\nWe are sorry to hear about your experience with order #${o.Order_ID}` + (o.Product_Name ? ` (${o.Product_Name})` : '') + `.\\n\\nWe have received your complaint and will forward it to our support team for review.\\n\\nThank you for bringing this to our attention.`,\n  recommended_action: 'Escalate the complaint to a human support agent for investigation.',\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -96
+      ],
+      "id": "34b04444-4357-414c-8a49-423257972995",
+      "name": "Prepare Complaint Response"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: \"Complaint\",\n  processing_status: 'Order Not Found',\n  order_number: t.order_number || null,\n  suggested_reply: `Hello ${t.Customer_Name || 'there'},\\n\\n` + \"We are sorry to hear about your experience. Could you please share your order number so our support team can investigate?\",\n  recommended_action: t.order_match === 'customer_mismatch'\n    ? 'The order number does not belong to this customer. Verify the customer before sharing any order details. ' + \"Ask the customer for the order number (or look the order up manually) and escalate the complaint.\"\n    : \"Ask the customer for the order number (or look the order up manually) and escalate the complaint.\",\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        96
+      ],
+      "id": "e183b577-dde8-4d48-9691-90095ff33cb6",
+      "name": "Order Not Found"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Orders": {
+      "main": [
+        [
+          {
+            "node": "Find Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Order": {
+      "main": [
+        [
+          {
+            "node": "If Order Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Order Found": {
+      "main": [
+        [
+          {
+            "node": "Prepare Complaint Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Order Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "de1eed4e-3e2e-4e76-acb5-fd04dc648fb5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "7p3hhzJCqs2t6uZh",
+  "tags": []
+}

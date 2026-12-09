@@ -1,0 +1,59 @@
+{
+  "name": "Other",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "79dc7843-ac42-4233-980a-2d0730525169",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: 'Other',\n  processing_status: 'Pending Human Review',\n  original_message: t.Message,\n  suggested_reply: `Hello ${t.Customer_Name || 'there'},\\n\\nThank you for contacting us. Could you please provide a little more detail about your request so we can direct it to the right team?`,\n  recommended_action: \"Review the customer's message, identify the appropriate team, and ask for clarification if needed.\",\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "4fd7b080-4054-4600-8d42-abd2eec460c0",
+      "name": "Prepare Other Result"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Other Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "89405f42-078d-4636-90f2-a40448dd0beb",
+  "meta": {
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "vQ7ejrVbWN3lGYti",
+  "tags": []
+}

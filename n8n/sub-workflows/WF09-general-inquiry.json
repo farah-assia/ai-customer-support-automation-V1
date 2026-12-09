@@ -1,0 +1,195 @@
+{
+  "name": "General Inquiry",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        16,
+        -16
+      ],
+      "id": "52bbac21-2395-4526-9228-c61cd93524b4",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "AI_Customer_Support_Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2023462431,
+          "mode": "list",
+          "cachedResultName": "Knowledge Base",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=2023462431"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        -16
+      ],
+      "id": "d1478a8c-2aa7-4eef-9f20-e82f91e8010e",
+      "name": "Get Knowledge Base",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ticket = $('When Executed by Another Workflow').first().json;\nconst entities = ticket.entities || {};\nconst text = [ticket.Message, entities.inquiry_keyword, entities.keyword].filter(Boolean).join(' ').toLowerCase();\n\nconst articles = $input.all()\n  .map(i => i.json)\n  .filter(a => String(a.Answer_or_Steps ?? '').trim() !== '' && String(a.Active ?? 'Yes').trim().toLowerCase() !== 'no');\n\nconst esc = s => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst hasWord = k => new RegExp('(^|[^a-z0-9])' + esc(k) + '([^a-z0-9]|$)').test(text);\n\nlet best = null;\nlet bestScore = 0;\nfor (const a of articles) {\n  const keywords = String(a.Keywords ?? '').split(/[;,]/).map(k => k.trim().toLowerCase()).filter(Boolean);\n  let score = keywords.filter(hasWord).length;\n  if (score > 0 && null && a.Category === null) score += 0.5;\n  if (score > bestScore) { best = a; bestScore = score; }\n}\n\nreturn [{ json: { ...ticket, article_found: best !== null, article: best, match_score: bestScore } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        -16
+      ],
+      "id": "78ac7a4b-5970-4c33-88c3-37ec2f6178ea",
+      "name": "Find Article"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "20ffde6f-3c34-4798-ba43-9c44e8df30d8",
+              "leftValue": "={{ $json.article_found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        688,
+        -16
+      ],
+      "id": "192c7fb0-86c1-42bf-a93b-577c639c9aeb",
+      "name": "If Article Found"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nconst a = t.article;\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: 'General Inquiry',\n  processing_status: 'Completed',\n  inquiry_question: t.Message,\n  suggested_reply: `Hello ${t.Customer_Name || 'there'},\\n\\n${a.Answer_or_Steps}\\n\\nThank you for contacting us!`,\n  recommended_action: 'Review the answer before sending it.' + (a.Escalation_Condition ? ` Escalation condition: ${a.Escalation_Condition}` : ''),\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        -112
+      ],
+      "id": "8652015d-97dd-40c2-a83f-39fbb8ed4595",
+      "name": "Prepare Answer"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t = $json;\nreturn { json: {\n  Ticket_ID: t.Ticket_ID,\n  category: 'General Inquiry',\n  processing_status: 'Pending Human Review',\n  inquiry_question: t.Message,\n  suggested_reply: `Hello ${t.Customer_Name || 'there'},\\n\\nThank you for your question. We need to confirm this information and will get back to you shortly.`,\n  recommended_action: 'No matching article in the Knowledge Base. Answer manually or add a new article.',\n  human_review_required: true\n} };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        80
+      ],
+      "id": "e583fdd2-47c2-43ef-8ce4-4fec9bbd2543",
+      "name": "No Answer Found"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Find Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Article": {
+      "main": [
+        [
+          {
+            "node": "If Article Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Article Found": {
+      "main": [
+        [
+          {
+            "node": "Prepare Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Answer Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "953fc137-58cd-4d19-aee9-f19dc64af849",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "bQ1qcf96CRMqi5Jn",
+  "tags": []
+}
