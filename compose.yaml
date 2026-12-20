@@ -1,4 +1,3 @@
-
 services:
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
@@ -6,11 +5,32 @@ services:
     restart: unless-stopped
     ports:
       - "5678:5678"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       - GENERIC_TIMEZONE=Africa/Algiers
       - TZ=Africa/Algiers
     volumes:
       - n8n_data:/home/node/.n8n
 
+  postgres:
+    image: postgres:16-alpine
+    container_name: ai-support-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-support_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-support_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-support_user} -d ${POSTGRES_DB:-support_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   n8n_data:
+  postgres_data:
