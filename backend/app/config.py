@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 # Load backend/.env if present, then fall back to repository-root .env
 load_dotenv(BACKEND_DIR / ".env", override=False)
@@ -38,7 +39,14 @@ def get_database_url() -> str:
     return f"postgresql+psycopg://{encoded_user}:{encoded_password}@{host}:{port}/{db_name}"
 
 
-def get_n8n_webhook_url() -> Optional[str]:
-    """Return the optional n8n webhook URL used to trigger AI triage on new tickets."""
-    url = os.getenv("N8N_WEBHOOK_URL", "").strip()
-    return url or None
+def get_gemini_api_key() -> Optional[str]:
+    """Return GEMINI_API_KEY if configured, or None if missing/placeholder."""
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key or key == "your_gemini_api_key_here":
+        return None
+    return key
+
+
+def get_gemini_model() -> str:
+    """Return the Gemini model name configured in .env or the default model."""
+    return os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL

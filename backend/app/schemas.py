@@ -17,6 +17,8 @@ class HealthResponse(BaseModel):
     version: str
     storage: str
     database: str
+    ai_provider: str
+    ai_configured: bool
 
 
 class TicketCreate(BaseModel):

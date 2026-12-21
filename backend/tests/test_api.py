@@ -1,20 +1,22 @@
-"""Unit/integration tests for ticket CRUD, filtering, and human review flows."""
+"""Unit/integration tests for ticket CRUD, direct Gemini triage, and human review."""
 
 import os
 import unittest
 from unittest.mock import patch
 
-# Provide an in-memory SQLite URL before importing app.main so import never requires Postgres
+# Provide an in-memory SQLite URL before importing app.main so tests run offline
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-os.environ["N8N_WEBHOOK_URL"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.ai_service import AIConfigurationError, AIServiceError  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.schemas import TicketUpdate  # noqa: E402
 
 
 class TicketApiTestCase(unittest.TestCase):
@@ -52,9 +54,25 @@ class TicketApiTestCase(unittest.TestCase):
         body = res.json()
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["database"], "connected")
+        self.assertEqual(body["ai_provider"], "gemini")
+        self.assertFalse(body["ai_configured"])
 
-    @patch("app.main.notify_n8n_new_ticket")
-    def test_create_patch_filter_and_review_lifecycle(self, mock_notify) -> None:
+    @patch("app.main.analyze_ticket_message")
+    def test_create_auto_analyzes_filters_and_reviews(self, mock_analyze) -> None:
+        mock_analyze.return_value = TicketUpdate(
+            category="Order Inquiry",
+            intent="Check delivery status",
+            urgency="Medium",
+            summary="Customer asks for the status of order #1052.",
+            extracted_entities={"order_number": "1052"},
+            recommended_action="Check order #1052 in Orders and verify tracking.",
+            suggested_reply="Hello Sara Benali, let me check order #1052 for you.",
+            final_reply="Hello Sara Benali, let me check order #1052 for you.",
+            processing_status="Pending Human Review",
+            human_review=True,
+            review_status="Pending Review",
+        )
+
         create_res = self.client.post(
             "/tickets",
             json={
@@ -67,28 +85,10 @@ class TicketApiTestCase(unittest.TestCase):
         self.assertEqual(create_res.status_code, 201)
         created = create_res.json()
         self.assertEqual(created["id"], 1)
-        self.assertEqual(created["processing_status"], "New")
-        mock_notify.assert_called_once()
-
-        # Simulate n8n updating AI triage results
-        patch_res = self.client.patch(
-            "/tickets/1",
-            json={
-                "category": "Order Inquiry",
-                "intent": "Check delivery status",
-                "urgency": "Medium",
-                "extracted_entities": {"order_number": "1052"},
-                "suggested_reply": "Hello Sara Benali, your order #1052 is Shipped.",
-                "final_reply": "Hello Sara Benali, your order #1052 is Shipped.",
-                "processing_status": "Pending Human Review",
-                "human_review": True,
-                "review_status": "Pending Review",
-            },
-        )
-        self.assertEqual(patch_res.status_code, 200)
-        patched = patch_res.json()
-        self.assertEqual(patched["category"], "Order Inquiry")
-        self.assertEqual(patched["extracted_entities"], {"order_number": "1052"})
+        self.assertEqual(created["category"], "Order Inquiry")
+        self.assertEqual(created["extracted_entities"], {"order_number": "1052"})
+        self.assertEqual(created["processing_status"], "Pending Human Review")
+        mock_analyze.assert_called_once_with("Sara Benali", "Where is my order #1052?")
 
         # Filter by processing_status
         filtered = self.client.get(
@@ -113,12 +113,61 @@ class TicketApiTestCase(unittest.TestCase):
         self.assertEqual(reviewed["sent_by"], "agent_amina")
         self.assertIsNotNone(reviewed["resolved_at"])
 
+    @patch("app.main.analyze_ticket_message")
+    def test_create_still_saves_when_gemini_unconfigured_and_analyze_retries(
+        self, mock_analyze
+    ) -> None:
+        mock_analyze.side_effect = AIConfigurationError("GEMINI_API_KEY is missing")
+
+        create_res = self.client.post(
+            "/tickets",
+            json={
+                "customer_id": "C002",
+                "customer_name": "Adam Karim",
+                "customer_email": "adam@example.com",
+                "message": "Does the X Laptop have 16 GB RAM?",
+            },
+        )
+        self.assertEqual(create_res.status_code, 201)
+        created = create_res.json()
+        self.assertEqual(created["processing_status"], "New")
+        self.assertIsNone(created["category"])
+
+        # Explicit /analyze returns 503 while unconfigured
+        fail_res = self.client.post("/tickets/1/analyze")
+        self.assertEqual(fail_res.status_code, 503)
+
+        # Explicit /analyze returns 502 on Gemini upstream error
+        mock_analyze.side_effect = AIServiceError("Gemini quota exceeded")
+        gateway_res = self.client.post("/tickets/1/analyze")
+        self.assertEqual(gateway_res.status_code, 502)
+
+        # Explicit /analyze succeeds once Gemini is available
+        mock_analyze.side_effect = None
+        mock_analyze.return_value = TicketUpdate(
+            category="Product Inquiry",
+            intent="Ask product specs",
+            urgency="Low",
+            summary="Customer asks about X Laptop RAM.",
+            extracted_entities={"product_name": "X Laptop"},
+            recommended_action="Verify specs in Product Catalog.",
+            suggested_reply="Hello Adam Karim, we will confirm the X Laptop specs shortly.",
+            final_reply="Hello Adam Karim, we will confirm the X Laptop specs shortly.",
+            processing_status="Pending Human Review",
+            human_review=True,
+            review_status="Pending Review",
+        )
+        ok_res = self.client.post("/tickets/1/analyze")
+        self.assertEqual(ok_res.status_code, 200)
+        self.assertEqual(ok_res.json()["category"], "Product Inquiry")
+
     def test_missing_ticket_returns_404(self) -> None:
         self.assertEqual(self.client.get("/tickets/999").status_code, 404)
         self.assertEqual(
             self.client.patch("/tickets/999", json={"urgency": "Low"}).status_code,
             404,
         )
+        self.assertEqual(self.client.post("/tickets/999/analyze").status_code, 404)
         self.assertEqual(
             self.client.post(
                 "/tickets/999/review",

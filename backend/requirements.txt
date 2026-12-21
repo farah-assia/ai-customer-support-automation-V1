@@ -5,3 +5,4 @@ psycopg[binary]
 alembic
 python-dotenv
 httpx
+google-genai

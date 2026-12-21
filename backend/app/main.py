@@ -1,17 +1,18 @@
-"""FastAPI application entrypoint for V2 (PostgreSQL + n8n Integration)."""
+"""FastAPI application entrypoint using PostgreSQL and direct Gemini AI analysis."""
 
 import logging
 from typing import Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from . import storage
+from .ai_service import AIConfigurationError, AIServiceError, analyze_ticket_message
+from .config import get_gemini_api_key
 from .database import get_db
 from .models import Ticket
-from .n8n_client import notify_n8n_new_ticket
 from .schemas import (
     HealthResponse,
     TicketCreate,
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="AI Customer Support Automation API",
-    description="Version 2 REST API backed by PostgreSQL and integrated with n8n.",
+    description="Version 2 REST API backed by PostgreSQL and Google Gemini.",
     version="2.0.0",
 )
 
@@ -62,7 +63,7 @@ def _ticket_not_found(ticket_id: int) -> HTTPException:
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 def health_check(db: Session = Depends(get_db)) -> HealthResponse:
-    """Verify that the API process and PostgreSQL database are reachable."""
+    """Verify that the API, PostgreSQL database, and Gemini configuration are ready."""
     try:
         storage.check_database_connection(db)
     except SQLAlchemyError as exc:
@@ -77,6 +78,8 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         version="2.0.0",
         storage="postgresql",
         database="connected",
+        ai_provider="gemini",
+        ai_configured=get_gemini_api_key() is not None,
     )
 
 
@@ -88,14 +91,44 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
 )
 def create_ticket(
     payload: TicketCreate,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> Ticket:
-    """Create a ticket in PostgreSQL and trigger n8n AI orchestration in the background."""
+    """Create a ticket in PostgreSQL and run Gemini AI triage directly."""
     ticket = storage.create_ticket(db, payload)
-    serialized = TicketResponse.model_validate(ticket).model_dump(mode="json")
-    background_tasks.add_task(notify_n8n_new_ticket, serialized)
-    return ticket
+    try:
+        ai_update = analyze_ticket_message(ticket.customer_name, ticket.message)
+    except (AIConfigurationError, AIServiceError) as exc:
+        logger.warning("Ticket %s saved without AI analysis: %s", ticket.id, exc)
+        return ticket
+
+    updated = storage.update_ticket(db, ticket.id, ai_update)
+    return updated or ticket
+
+
+@app.post("/tickets/{id}/analyze", response_model=TicketResponse, tags=["Tickets"])
+def analyze_ticket(id: int, db: Session = Depends(get_db)) -> Ticket:
+    """Run or re-run Gemini AI triage on an existing ticket."""
+    ticket = storage.get_ticket(db, id)
+    if ticket is None:
+        raise _ticket_not_found(id)
+
+    try:
+        ai_update = analyze_ticket_message(ticket.customer_name, ticket.message)
+    except AIConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except AIServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    updated = storage.update_ticket(db, id, ai_update)
+    if updated is None:
+        raise _ticket_not_found(id)
+    return updated
 
 
 @app.get("/tickets", response_model=list[TicketResponse], tags=["Tickets"])
@@ -127,7 +160,7 @@ def update_ticket(
     payload: TicketUpdate,
     db: Session = Depends(get_db),
 ) -> Ticket:
-    """Partially update a persisted ticket (used by n8n AI triage and tools)."""
+    """Partially update a persisted ticket."""
     updated = storage.update_ticket(db, id, payload)
     if updated is None:
         raise _ticket_not_found(id)
