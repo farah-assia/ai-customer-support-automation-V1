@@ -1,9 +1,9 @@
-"""SQLAlchemy ORM models for persistent ticket storage in PostgreSQL."""
+"""SQLAlchemy ORM models for tickets, orders, products, and knowledge base."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -64,3 +64,63 @@ class Ticket(Base):
     resolved_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class Order(Base):
+    """Customer orders queried by Gemini support tools."""
+
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, unique=True, index=True
+    )
+    customer_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    customer_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    product_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    order_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    order_status: Mapped[str] = mapped_column(String(64), nullable=False)
+    delivery_status: Mapped[str] = mapped_column(String(64), nullable=False)
+    expected_delivery: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    delivered_at: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    tracking_number: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class Product(Base):
+    """Product catalog items queried by Gemini product and stock tools."""
+
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    product_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, unique=True, index=True
+    )
+    product_name: Mapped[str] = mapped_column(
+        String(255), nullable=False, unique=True, index=True
+    )
+    category: Mapped[str] = mapped_column(String(128), nullable=False)
+    price_dzd: Mapped[int] = mapped_column(Integer, nullable=False)
+    specifications: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    stock_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    availability: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class KnowledgeArticle(Base):
+    """Knowledge base FAQs, policies, and troubleshooting steps."""
+
+    __tablename__ = "knowledge_base"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    article_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, unique=True, index=True
+    )
+    category: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    topic: Mapped[str] = mapped_column(String(255), nullable=False)
+    question_or_problem: Mapped[str] = mapped_column(Text, nullable=False)
+    keywords: Mapped[str] = mapped_column(Text, nullable=False)
+    answer_or_steps: Mapped[str] = mapped_column(Text, nullable=False)
+    escalation_condition: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

@@ -1,5 +1,6 @@
-"""FastAPI application entrypoint using PostgreSQL and direct Gemini AI analysis."""
+"""FastAPI application entrypoint using PostgreSQL and Gemini tool-calling."""
 
+from contextlib import asynccontextmanager
 import logging
 from typing import Optional
 
@@ -20,13 +21,31 @@ from .schemas import (
     TicketReview,
     TicketUpdate,
 )
+from .seed import seed_on_startup
+from .tools import build_support_tools
 
 logger = logging.getLogger(__name__)
+_app_logger = logging.getLogger("app")
+if not _app_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+    _app_logger.addHandler(_handler)
+_app_logger.setLevel(logging.INFO)
+_app_logger.propagate = False
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Seed starter orders, products, and knowledge base if tables exist and are empty."""
+    seed_on_startup()
+    yield
+
 
 app = FastAPI(
     title="AI Customer Support Automation API",
-    description="Version 2 REST API backed by PostgreSQL and Google Gemini.",
+    description="Version 2 REST API backed by PostgreSQL and Google Gemini tools.",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 
@@ -39,7 +58,7 @@ def sqlalchemy_exception_handler(
     msg = str(exc).lower()
     if "does not exist" in msg or "no such table" in msg:
         detail = (
-            "Database table 'tickets' does not exist yet. "
+            "Required database tables do not exist yet. "
             "Run 'alembic upgrade head' inside backend/."
         )
     else:
@@ -58,6 +77,21 @@ def _ticket_not_found(ticket_id: int) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Ticket {ticket_id} not found",
+    )
+
+
+def _run_ticket_analysis(db: Session, ticket: Ticket) -> TicketUpdate:
+    """Build DB-backed tools for the ticket's customer and run Gemini triage."""
+    tools = build_support_tools(
+        db=db,
+        customer_id=ticket.customer_id,
+        current_ticket_id=ticket.id,
+    )
+    return analyze_ticket_message(
+        ticket.customer_name,
+        ticket.message,
+        tools=tools,
+        customer_id=ticket.customer_id,
     )
 
 
@@ -93,10 +127,10 @@ def create_ticket(
     payload: TicketCreate,
     db: Session = Depends(get_db),
 ) -> Ticket:
-    """Create a ticket in PostgreSQL and run Gemini AI triage directly."""
+    """Create a ticket in PostgreSQL and run Gemini AI triage with DB tools."""
     ticket = storage.create_ticket(db, payload)
     try:
-        ai_update = analyze_ticket_message(ticket.customer_name, ticket.message)
+        ai_update = _run_ticket_analysis(db, ticket)
     except (AIConfigurationError, AIServiceError) as exc:
         logger.warning("Ticket %s saved without AI analysis: %s", ticket.id, exc)
         return ticket
@@ -107,13 +141,13 @@ def create_ticket(
 
 @app.post("/tickets/{id}/analyze", response_model=TicketResponse, tags=["Tickets"])
 def analyze_ticket(id: int, db: Session = Depends(get_db)) -> Ticket:
-    """Run or re-run Gemini AI triage on an existing ticket."""
+    """Run or re-run Gemini AI triage with DB tools on an existing ticket."""
     ticket = storage.get_ticket(db, id)
     if ticket is None:
         raise _ticket_not_found(id)
 
     try:
-        ai_update = analyze_ticket_message(ticket.customer_name, ticket.message)
+        ai_update = _run_ticket_analysis(db, ticket)
     except AIConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

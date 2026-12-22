@@ -1,9 +1,9 @@
 # AI Customer Support Automation
 
-An automated customer support triage and reply-drafting system powered by **FastAPI**, **Google Gemini**, and **PostgreSQL**, with **Human-in-the-Loop** review before replies are sent.
+An automated customer support triage and reply-drafting system powered by **FastAPI**, **Google Gemini (Tool Calling + Structured Outputs)**, and **PostgreSQL**, with **Human-in-the-Loop** review before replies are sent.
 
 - **Version 1 (No-Code)**: Google Sheets + n8n + Gemini (`n8n/main-workflow.json` & `n8n/sub-workflows/`)
-- **Version 2 (Backend + DB + Direct Gemini)**: FastAPI + PostgreSQL + Alembic + `google-genai` (`backend/`)
+- **Version 2 (Backend + PostgreSQL + Gemini Tools)**: FastAPI + PostgreSQL + Alembic + `google-genai` (`backend/`)
 
 ---
 
@@ -12,9 +12,10 @@ An automated customer support triage and reply-drafting system powered by **Fast
 ```mermaid
 flowchart LR
     Client["Client / Swagger UI"] -->|POST /tickets| API["FastAPI Backend"]
-    API <-->|SQLAlchemy + Alembic| DB[("PostgreSQL")]
-    API -->|Structured JSON Prompt| Gemini["Google Gemini (google-genai)"]
-    Gemini -->|Category, Entities, Draft Reply| API
+    API <-->|SQLAlchemy + Alembic| DB[("PostgreSQL: tickets, orders, products, knowledge_base")]
+    API -->|Prompt + 8 DB Tools| Gemini["Google Gemini (google-genai)"]
+    Gemini <-->|Function Calls: Orders, Stock, KB, History| API
+    Gemini -->|Structured TicketAIResult JSON| API
     Agent["Support Agent"] -->|POST /tickets/id/review| API
 ```
 
@@ -26,7 +27,7 @@ flowchart LR
 
 ```text
 ai-customer-support-automation/
-├── backend/                  # V2 FastAPI app, Gemini AI service, SQLAlchemy, Alembic, tests
+├── backend/                  # V2 FastAPI app, Gemini tool-calling service, SQLAlchemy, Alembic, tests
 ├── n8n/
 │   ├── main-workflow.json    # V1 Google Sheets orchestrator
 │   ├── sub-workflows/        # WF02–WF10 V1 category handlers
@@ -48,11 +49,11 @@ ai-customer-support-automation/
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/health` | Check API, PostgreSQL connection, and Gemini configuration |
-| `POST` | `/tickets` | Create a ticket and analyze it directly with Gemini |
+| `POST` | `/tickets` | Create a ticket and run Gemini triage with PostgreSQL tools |
 | `GET` | `/tickets` | List tickets (optional `?processing_status=` / `?review_status=`) |
 | `GET` | `/tickets/{id}` | Retrieve one ticket by ID |
 | `PATCH` | `/tickets/{id}` | Partially update ticket fields |
-| `POST` | `/tickets/{id}/analyze` | Run or re-run Gemini triage on an existing ticket |
+| `POST` | `/tickets/{id}/analyze` | Run or re-run Gemini tool-calling triage on an existing ticket |
 | `POST` | `/tickets/{id}/review` | Approve, edit, or reject a draft reply as a human agent |
 
 ---
@@ -81,7 +82,7 @@ ai-customer-support-automation/
    ```
    Open **http://127.0.0.1:8000/docs** to test creating, analyzing, and reviewing tickets.
 
-See [backend/README.md](backend/README.md) for full details.
+See [backend/README.md](backend/README.md) for full details and CLI tool-calling demos.
 
 ---
 

@@ -88,7 +88,11 @@ class TicketApiTestCase(unittest.TestCase):
         self.assertEqual(created["category"], "Order Inquiry")
         self.assertEqual(created["extracted_entities"], {"order_number": "1052"})
         self.assertEqual(created["processing_status"], "Pending Human Review")
-        mock_analyze.assert_called_once_with("Sara Benali", "Where is my order #1052?")
+        mock_analyze.assert_called_once()
+        call_args = mock_analyze.call_args
+        self.assertEqual(call_args.args, ("Sara Benali", "Where is my order #1052?"))
+        self.assertEqual(call_args.kwargs["customer_id"], "C001")
+        self.assertEqual(len(call_args.kwargs["tools"]), 8)
 
         # Filter by processing_status
         filtered = self.client.get(
